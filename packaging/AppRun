@@ -1,0 +1,21 @@
+#!/bin/sh
+# AppRun do UxPlay Control (AppImage).
+# Uso normal:       UxPlay-Control-*.AppImage [--iphone IP] [--rect X,Y,L,A] ...
+# Comandos avulsos: UxPlay-Control-*.AppImage zxctl info|tap x y|type "texto"|home|...
+HERE="$(dirname "$(readlink -f "$0")")"
+[ -x "$HERE/usr/bin/python3" ] || HERE="${APPDIR:-$HERE}"
+
+export PATH="$HERE/usr/bin:$PATH"
+PY="$HERE/usr/lib/python3.12"
+export LD_LIBRARY_PATH="$HERE/usr/lib:$PY/site-packages/PyQt6/Qt6/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export QT_PLUGIN_PATH="$PY/site-packages/PyQt6/Qt6/plugins"
+export QT_QPA_PLATFORM_PLUGIN_PATH="$QT_PLUGIN_PATH/platforms"
+export QT_QPA_PLATFORM=xcb
+unset PYTHONHOME PYTHONPATH
+
+APP="$HERE/usr/share/uxplay-control"
+if [ "${1:-}" = "zxctl" ]; then
+  shift
+  exec "$HERE/usr/bin/python3" -s "$APP/zxctl.py" "$@"
+fi
+exec "$HERE/usr/bin/python3" -s "$APP/overlay.py" "$@"

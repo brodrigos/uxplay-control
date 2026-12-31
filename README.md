@@ -1,2 +1,101 @@
-# uxplay-control
-Controle do iPhone sobre o video do UxPlay: toque, deslize e digite no iPhone com o mouse e o teclado do PC (ZXTouch + AppImage).
+# UxPlay Control
+
+Janela transparente que fica **por cima do vídeo do [UxPlay](https://github.com/FDH2/UxPlay)** (espelhamento de tela do iPhone via AirPlay) e transforma o mouse e o teclado do PC em toque, deslizar e digitação no iPhone.
+
+O controle usa o tweak **ZXTouch** (jailbreak, escuta na porta TCP 6000 do iPhone). O espelhamento continua sendo feito pelo UxPlay.
+
+## O que faz
+
+| Ação no PC (sobre a janela) | No iPhone |
+|---|---|
+| Clique esquerdo | Toque |
+| Arrastar | Deslizar (swipe) |
+| Botão direito **ou botão do meio** do mouse | Botão Home |
+| Digitar (com a janela em foco) | Digita no campo ativo |
+| Backspace | Apaga |
+| Esc | Solta o foco do teclado |
+| Ctrl+Q | Fecha a janela |
+
+A janela acha sozinha a janela `UxPlay-PC` e cobre exatamente a área de vídeo (inclusive quando há barras pretas). Uma faixa fina no topo mostra o estado: verde = conectado, azul = digitando, vermelho = sem conexão com o iPhone.
+
+## Requisitos
+
+- iPhone com jailbreak e o tweak ZXTouch instalado e ativo (porta 6000, acessível pela rede Wi‑Fi).
+- UxPlay em execução e o **Espelhamento de Tela** do iPhone conectado ao PC.
+- PC Linux x86_64 com X11/XWayland (a janela do UxPlay precisa ser X11).
+- O AppImage precisa de FUSE 2 (`libfuse.so.2`). Sem ele, rode com `--appimage-extract-and-run` antes das opções.
+- O AppImage da release foi gerado no Arch Linux: exige glibc 2.43 ou mais nova. Em distros com glibc mais antiga (Ubuntu 22.04, Debian 12 etc.), gere o seu com `scripts/build-appimage.sh` na própria distro.
+
+## AppImage
+
+Baixe o arquivo da página de releases e rode:
+
+```bash
+chmod +x UxPlay-Control-1.0.0-x86_64.AppImage
+./UxPlay-Control-1.0.0-x86_64.AppImage --iphone 192.168.1.123
+```
+
+O AppImage já leva Python, PyQt6/Qt 6 e xdotool. Ele não precisa de instalação.
+
+Opções:
+
+```
+--iphone IP        IP do iPhone (padrao: 192.168.1.123 ou variavel IPHONE_IP)
+--port PORTA       porta do ZXTouch (padrao: 6000)
+--title TITULO     titulo da janela do UxPlay (padrao: UxPlay-PC)
+--rect X,Y,L,A     area fixa em vez de seguir o UxPlay (para testes)
+```
+
+O AppImage também traz o `zxctl` para comandos avulsos:
+
+```bash
+./UxPlay-Control-1.0.0-x86_64.AppImage zxctl info
+./UxPlay-Control-1.0.0-x86_64.AppImage zxctl tap 375 700
+./UxPlay-Control-1.0.0-x86_64.AppImage zxctl type "ola mundo"
+./UxPlay-Control-1.0.0-x86_64.AppImage zxctl home
+```
+
+## Rodando direto do código-fonte
+
+```bash
+cd control
+python3 overlay.py --iphone 192.168.1.123
+```
+
+Precisa de Python 3 com PyQt6 e `xdotool` instalados no sistema.
+
+`zxctl.py` é a linha de comando do ZXTouch:
+
+```
+zxctl.py info | tap X Y | swipe X0 Y0 X1 Y1 | type "texto" | backspace N | home | open BUNDLE_ID
+```
+
+## Gerar o AppImage
+
+```bash
+scripts/build-appimage.sh 1.0.0
+```
+
+O script baixa um CPython portátil (python-build-standalone) e o PyQt6 do PyPI, monta a AppDir e chama o `appimagetool`. O resultado fica em `dist/UxPlay-Control-1.0.0-x86_64.AppImage`. Precisa de `curl`, `tar`, `ldd` e `xdotool` no sistema. As bibliotecas do sistema (X11, xcb, fontconfig...) são copiadas da máquina que roda o build, por isso a portabilidade do binário depende da glibc dela.
+
+## Estrutura
+
+```
+control/overlay.py        janela de controle (PyQt6) sobre o video do UxPlay
+control/zx.py             cliente TCP do protocolo do ZXTouch
+control/zxctl.py          linha de comando do ZXTouch
+packaging/AppRun          inicializador do AppImage
+packaging/uxplay-control.desktop, uxplay-control.svg (icone; o PNG e gerado no build)
+scripts/build-appimage.sh, collect-libs.py
+```
+
+## Limitações
+
+- O ZXTouch não aceita CR/LF no texto: **Enter/Return e Tab ainda não são enviados**.
+- O gesto de borda do SpringBoard (Centro de Controle) não respondeu a toques sintéticos do ZXTouch. Se o espelhamento cair, reconecte pelo iPhone.
+- O controle depende do jailbreak/ZXTouch ativo, da tela acesa e do espelhamento conectado.
+- A tela do iPhone é considerada em retrato, 750x1334 (iPhone 6).
+
+## Licença
+
+GPL-3.0-or-later. O PyQt6 é distribuído sob GPL v3; o Qt 6 empacotado é LGPL v3.

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4a9be0"/>
+      <stop offset="100%" stop-color="#2fb7a6"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+  <!-- smartphone -->
+  <rect x="84" y="36" width="88" height="180" rx="15" fill="#0d3c5c" opacity="0.25"/>
+  <rect x="82" y="32" width="88" height="180" rx="15" fill="#ffffff"/>
+  <rect x="89" y="49" width="74" height="146" rx="4" fill="#2f7fb8"/>
+  <rect x="110" y="39" width="32" height="4" rx="2" fill="#cfe3f2"/>
+  <!-- play -->
+  <polygon points="113,76 113,102 135,89" fill="#ffffff"/>
+  <!-- toque -->
+  <circle cx="120" cy="140" r="25" fill="none" stroke="#ffffff" stroke-width="3" opacity="0.45"/>
+  <circle cx="120" cy="140" r="15" fill="none" stroke="#ffffff" stroke-width="3" opacity="0.75"/>
+  <circle cx="120" cy="140" r="5" fill="#ffffff"/>
+  <!-- cursor -->
+  <path d="M121 135 L121 181 L133 169 L142 189 L150 185 L142 166 L157 166 Z"
+        fill="#ffffff" stroke="#236a9a" stroke-width="2.5" stroke-linejoin="round"/>
+</svg>
