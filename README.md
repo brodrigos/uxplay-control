@@ -16,13 +16,13 @@ O controle usa o tweak **ZXTouch** (jailbreak, escuta na porta TCP 6000 do iPhon
 | Esc | Solta o foco do teclado |
 | Ctrl+Q | Fecha a janela |
 
-A janela acha sozinha a janela `UxPlay-PC` e cobre exatamente a área de vídeo (inclusive quando há barras pretas). Uma faixa fina no topo mostra o estado: verde = conectado, azul = digitando, vermelho = sem conexão com o iPhone.
+A janela acha sozinha a janela `UxPlay-PC` e cobre exatamente a área de vídeo (inclusive quando há barras pretas). Ela é registrada como janela "filha" da janela do UxPlay (`WM_TRANSIENT_FOR`): fica por cima do vídeo, mas **não cobre as outras janelas** — se outra janela cobrir o UxPlay, o controle fica atrás dela e volta a aparecer quando o UxPlay reaparece; e sobe junto com o UxPlay quando ele é trazido para a frente. Uma faixa fina no topo mostra o estado: verde = conectado, azul = digitando, vermelho = sem conexão com o iPhone.
 
 ## Requisitos
 
 - iPhone com jailbreak e o tweak ZXTouch instalado e ativo (porta 6000, acessível pela rede Wi‑Fi).
 - UxPlay em execução e o **Espelhamento de Tela** do iPhone conectado ao PC.
-- PC Linux x86_64 com X11/XWayland (a janela do UxPlay precisa ser X11).
+- PC Linux x86_64 com X11/XWayland (a janela do UxPlay precisa ser X11) e um gerenciador de janelas que respeite `WM_TRANSIENT_FOR` (testado no KWin do KDE Plasma 6 com XWayland; Xfwm, Openbox e Mutter também suportam essa propriedade).
 - O AppImage precisa de FUSE 2 (`libfuse.so.2`). Sem ele, rode com `--appimage-extract-and-run` antes das opções.
 - O AppImage da release é gerado no GitHub Actions (Ubuntu 24.04): exige glibc 2.38 ou mais nova. Em distros com glibc mais antiga (Ubuntu 22.04, Debian 12 etc.), gere o seu com `scripts/build-appimage.sh` na própria distro.
 
@@ -31,8 +31,8 @@ A janela acha sozinha a janela `UxPlay-PC` e cobre exatamente a área de vídeo 
 Baixe o arquivo da página de releases e rode:
 
 ```bash
-chmod +x UxPlay-Control-1.0.0-x86_64.AppImage
-./UxPlay-Control-1.0.0-x86_64.AppImage --iphone 192.168.1.123
+chmod +x UxPlay-Control-1.0.1-x86_64.AppImage
+./UxPlay-Control-1.0.1-x86_64.AppImage --iphone 192.168.1.123
 ```
 
 O AppImage já leva Python, PyQt6/Qt 6 e xdotool. Ele não precisa de instalação.
@@ -49,10 +49,10 @@ Opções:
 O AppImage também traz o `zxctl` para comandos avulsos:
 
 ```bash
-./UxPlay-Control-1.0.0-x86_64.AppImage zxctl info
-./UxPlay-Control-1.0.0-x86_64.AppImage zxctl tap 375 700
-./UxPlay-Control-1.0.0-x86_64.AppImage zxctl type "ola mundo"
-./UxPlay-Control-1.0.0-x86_64.AppImage zxctl home
+./UxPlay-Control-1.0.1-x86_64.AppImage zxctl info
+./UxPlay-Control-1.0.1-x86_64.AppImage zxctl tap 375 700
+./UxPlay-Control-1.0.1-x86_64.AppImage zxctl type "ola mundo"
+./UxPlay-Control-1.0.1-x86_64.AppImage zxctl home
 ```
 
 ## Rodando direto do código-fonte
@@ -73,10 +73,10 @@ zxctl.py info | tap X Y | swipe X0 Y0 X1 Y1 | type "texto" | backspace N | home 
 ## Gerar o AppImage
 
 ```bash
-bash scripts/build-appimage.sh 1.0.0
+bash scripts/build-appimage.sh 1.0.1
 ```
 
-O script baixa um CPython portátil (python-build-standalone) e o PyQt6 do PyPI, monta a AppDir e chama o `appimagetool`. O resultado fica em `dist/UxPlay-Control-1.0.0-x86_64.AppImage`. Precisa de `curl`, `tar`, `ldd` e `xdotool` no sistema. As bibliotecas do sistema (X11, xcb, glib, ...) são copiadas da máquina que roda o build, por isso a portabilidade do binário depende da glibc dela; fontconfig e freetype (fontes) vêm do sistema onde roda.
+O script baixa um CPython portátil (python-build-standalone) e o PyQt6 do PyPI, monta a AppDir e chama o `appimagetool`. O resultado fica em `dist/UxPlay-Control-1.0.1-x86_64.AppImage`. Precisa de `curl`, `tar`, `ldd` e `xdotool` no sistema. As bibliotecas do sistema (X11, xcb, glib, ...) são copiadas da máquina que roda o build, por isso a portabilidade do binário depende da glibc dela; fontconfig e freetype (fontes) vêm do sistema onde roda.
 
 No GitHub, o workflow `.github/workflows/release.yml` roda esse script no Ubuntu 24.04 quando uma tag `v*` é enviada (ou pelo botão "Run workflow") e anexa o AppImage e o `SHA256SUMS.txt` na release da tag.
 
