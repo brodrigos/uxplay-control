@@ -3,6 +3,9 @@
 
 O que faz:
   - Encontra a janela do UxPlay ("UxPlay-PC") e cobre exatamente a área de vídeo.
+  - É registrada como janela "filha" (WM_TRANSIENT_FOR) da janela do UxPlay:
+    fica acima do vídeo, mas atrás de qualquer outra janela que cobrir o UxPlay
+    (e sobe junto com o UxPlay quando ele é trazido para a frente).
   - Clique do mouse  -> toque no iPhone.
   - Arrastar         -> deslizar (swipe).
   - Botão direito ou botão do meio do mouse -> botão Home do iPhone.
@@ -27,6 +30,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 
 import argparse
 import collections
+import ctypes
+import ctypes.util
 import subprocess
 import sys
 import threading
@@ -144,7 +149,7 @@ def _xdo(*args):
 
 
 def find_uplay_video_rect(title, phone_w, phone_h):
-    """Retorna (x, y, largura, altura) da área de vídeo dentro da janela do UxPlay."""
+    """Retorna (id_da_janela, QRect da área de vídeo) da janela do UxPlay, ou None."""
     try:
         ids = [t for t in _xdo("search", "--name", title).split() if t.isdigit()]
     except Exception:
@@ -161,6 +166,7 @@ def find_uplay_video_rect(title, phone_w, phone_h):
                     k, v = line.split("=", 1)
                     d[k.strip()] = v.strip()
             x, y, w, h = int(d["X"]), int(d["Y"]), int(d["WIDTH"]), int(d["HEIGHT"])
+            win = int(wid)
         except Exception:
             continue
         if w <= 0 or h <= 0:
@@ -169,10 +175,38 @@ def find_uplay_video_rect(title, phone_w, phone_h):
         va = phone_w / float(phone_h)
         if w / float(h) > va:
             vw, vh = int(round(h * va)), h
-            return QRect(x + (w - vw) // 2, y, vw, vh)
+            return win, QRect(x + (w - vw) // 2, y, vw, vh)
         vw, vh = w, int(round(w / va))
-        return QRect(x, y + (h - vh) // 2, vw, vh)
+        return win, QRect(x, y + (h - vh) // 2, vw, vh)
     return None
+
+
+def set_transient_parent(child_wid, parent_wid):
+    """Marca o overlay (child_wid) como janela filha da janela do UxPlay (parent_wid).
+
+    O gerenciador de janelas (KWin, X11) então mantém o overlay logo acima do
+    UxPlay, mas abaixo das outras janelas que cobrem o vídeo. Sem isso, o
+    overlay teria de ser "sempre por cima" e cobriria as outras janelas."""
+    try:
+        lib = ctypes.util.find_library("X11") or "libX11.so.6"
+        x = ctypes.CDLL(lib)
+        x.XOpenDisplay.restype = ctypes.c_void_p
+        x.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x.XSetTransientForHint.restype = ctypes.c_int
+        x.XSetTransientForHint.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]
+        x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        x.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        dpy = x.XOpenDisplay(None)
+        if not dpy:
+            return False
+        try:
+            ok = bool(x.XSetTransientForHint(dpy, ctypes.c_ulong(child_wid), ctypes.c_ulong(parent_wid)))
+            x.XSync(dpy, 0)
+            return ok
+        finally:
+            x.XCloseDisplay(dpy)
+    except Exception:
+        return False
 
 
 # --------------------------------------------------------------------------
@@ -188,11 +222,11 @@ class Overlay(QWidget):
         self.worker.start()
 
         self.setWindowTitle("Controle iPhone")
-        self.setWindowFlags(
-            Qt.WindowType.Window
-            | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-        )
+        flags = Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+        if forced_rect is not None:
+            # modo de teste (--rect): sem janela do UxPlay para ser "pai"
+            flags |= Qt.WindowType.WindowStaysOnTopHint
+        self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         # Aparece sem roubar o foco do teclado; o foco vem quando o usuário clica.
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
@@ -204,6 +238,9 @@ class Overlay(QWidget):
         self._moved = False
         self._down_at = 0.0
         self._last_paint_state = None
+        self._overlay_wid = int(self.winId())
+        self._transient_wid = None  # janela do UxPlay já registrada como WM_TRANSIENT_FOR
+        self._fallback_wid = None   # janela do UxPlay para a qual o fallback raise_() já foi usado
 
         self._sync_timer = QTimer(self)
         self._sync_timer.timeout.connect(self._sync)
@@ -216,9 +253,10 @@ class Overlay(QWidget):
     # --- posição/tamanho -------------------------------------------------
     def _sync(self):
         if self.forced_rect is not None:
-            geo = self.forced_rect
+            geo, uplay_wid = self.forced_rect, None
         else:
-            geo = find_uplay_video_rect(self.title, self.phone_w, self.phone_h)
+            found = find_uplay_video_rect(self.title, self.phone_w, self.phone_h)
+            uplay_wid, geo = found if found else (None, None)
         if geo is None:
             if self._press is not None:
                 # o vídeo sumiu no meio de um clique: solta o dedo no iPhone
@@ -227,12 +265,31 @@ class Overlay(QWidget):
             if self.isVisible():
                 self.hide()
             self._rect = None
+            self._transient_wid = None
+            self._fallback_wid = None
             return
         if geo != self._rect:
             self._rect = QRect(geo)
             self.setGeometry(self._rect)
         if not self.isVisible():
             self.show()
+            # o Qt remapeia a janela e reaplica os hints dela ao mostrar;
+            # o WM_TRANSIENT_FOR precisa ser registrado de novo depois disso
+            self._transient_wid = None
+        raise_once = False
+        if uplay_wid is not None and self._transient_wid != uplay_wid:
+            # Registra o overlay como janela filha do UxPlay: o gerenciador de
+            # janelas o mantém acima do vídeo, mas abaixo das outras janelas
+            # que cobrem o UxPlay (e ele sobe junto com o UxPlay).
+            if set_transient_parent(self._overlay_wid, uplay_wid):
+                self._transient_wid = uplay_wid
+                self._fallback_wid = None
+            elif self._fallback_wid != uplay_wid:
+                # sem suporte a WM_TRANSIENT_FOR: garante que apareça uma vez
+                # (não insiste a cada ciclo para não cobrir outras janelas)
+                self._fallback_wid = uplay_wid
+                raise_once = True
+        if raise_once:
             self.raise_()
 
     def _repaint_if_changed(self):
