@@ -24,7 +24,7 @@ A janela acha sozinha a janela `UxPlay-PC` e cobre exatamente a área de vídeo 
 - UxPlay em execução e o **Espelhamento de Tela** do iPhone conectado ao PC.
 - PC Linux x86_64 com X11/XWayland (a janela do UxPlay precisa ser X11).
 - O AppImage precisa de FUSE 2 (`libfuse.so.2`). Sem ele, rode com `--appimage-extract-and-run` antes das opções.
-- O AppImage da release foi gerado no Arch Linux: exige glibc 2.43 ou mais nova. Em distros com glibc mais antiga (Ubuntu 22.04, Debian 12 etc.), gere o seu com `scripts/build-appimage.sh` na própria distro.
+- O AppImage da release é gerado no GitHub Actions (Ubuntu 24.04): exige glibc 2.38 ou mais nova. Em distros com glibc mais antiga (Ubuntu 22.04, Debian 12 etc.), gere o seu com `scripts/build-appimage.sh` na própria distro.
 
 ## AppImage
 
@@ -78,6 +78,8 @@ bash scripts/build-appimage.sh 1.0.0
 
 O script baixa um CPython portátil (python-build-standalone) e o PyQt6 do PyPI, monta a AppDir e chama o `appimagetool`. O resultado fica em `dist/UxPlay-Control-1.0.0-x86_64.AppImage`. Precisa de `curl`, `tar`, `ldd` e `xdotool` no sistema. As bibliotecas do sistema (X11, xcb, fontconfig...) são copiadas da máquina que roda o build, por isso a portabilidade do binário depende da glibc dela.
 
+No GitHub, o workflow `.github/workflows/release.yml` roda esse script no Ubuntu 24.04 quando uma tag `v*` é enviada (ou pelo botão "Run workflow") e anexa o AppImage e o `SHA256SUMS.txt` na release da tag.
+
 ## Estrutura
 
 ```
@@ -87,6 +89,7 @@ control/zxctl.py          linha de comando do ZXTouch
 packaging/AppRun          inicializador do AppImage
 packaging/uxplay-control.desktop, uxplay-control.svg (icone; o PNG e gerado no build)
 scripts/build-appimage.sh, collect-libs.py
+.github/workflows/release.yml
 ```
 
 ## Limitações
