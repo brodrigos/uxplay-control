@@ -76,7 +76,7 @@ zxctl.py info | tap X Y | swipe X0 Y0 X1 Y1 | type "texto" | backspace N | home 
 bash scripts/build-appimage.sh 1.0.0
 ```
 
-O script baixa um CPython portátil (python-build-standalone) e o PyQt6 do PyPI, monta a AppDir e chama o `appimagetool`. O resultado fica em `dist/UxPlay-Control-1.0.0-x86_64.AppImage`. Precisa de `curl`, `tar`, `ldd` e `xdotool` no sistema. As bibliotecas do sistema (X11, xcb, fontconfig...) são copiadas da máquina que roda o build, por isso a portabilidade do binário depende da glibc dela.
+O script baixa um CPython portátil (python-build-standalone) e o PyQt6 do PyPI, monta a AppDir e chama o `appimagetool`. O resultado fica em `dist/UxPlay-Control-1.0.0-x86_64.AppImage`. Precisa de `curl`, `tar`, `ldd` e `xdotool` no sistema. As bibliotecas do sistema (X11, xcb, glib, ...) são copiadas da máquina que roda o build, por isso a portabilidade do binário depende da glibc dela; fontconfig e freetype (fontes) vêm do sistema onde roda.
 
 No GitHub, o workflow `.github/workflows/release.yml` roda esse script no Ubuntu 24.04 quando uma tag `v*` é enviada (ou pelo botão "Run workflow") e anexa o AppImage e o `SHA256SUMS.txt` na release da tag.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gera o AppImage do UxPlay Control (Linux x86_64).
 #
-# Uso: scripts/build-appimage.sh [versao]
+# Uso: bash scripts/build-appimage.sh [versao]
 #   versao   padrao 1.0.0
 # Saida: dist/UxPlay-Control-<versao>-x86_64.AppImage
 #
@@ -105,7 +105,7 @@ else
   echo "aviso: xdotool nao instalado no sistema; o AppImage vai usar o xdotool do PATH"
 fi
 
-# 3d. bibliotecas do sistema que faltam (X11, xcb, fontconfig, ...)
+# 3d. bibliotecas do sistema que faltam (X11, xcb, glib, ...)
 "$PY" "$ROOT/scripts/collect-libs.py" "$APPDIR"
 
 # 3e. aplicativo, AppRun, .desktop e icone

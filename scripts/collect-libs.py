@@ -11,8 +11,8 @@ O script:
   1. descobre, por ldd, quais bibliotecas de PyQt6/Qt6/lib sao mesmo usadas
      pelos modulos do PyQt6, pelo sip e pelos plugins; apaga as outras;
   2. copia do sistema as bibliotecas que faltam (libX11, libxcb*, libxkbcommon*,
-     fontconfig, freetype, glib, dbus, ...), pulando as que todo Linux desktop
-     fornece (glibc, libstdc++, libgcc_s, drivers OpenGL/Vulkan).
+     glib, dbus, ...), pulando as que todo Linux desktop fornece (glibc,
+     libstdc++, libgcc_s, drivers OpenGL/Vulkan, fontconfig/freetype).
 """
 import os
 import re
@@ -26,7 +26,8 @@ EXCLUDE = re.compile(
     r"|libresolv\.so.*|libutil\.so.*|libnsl\.so.*|libanl\.so.*|libBrokenLocale\.so.*"
     r"|libnss_.*|libthread_db\.so.*|libstdc\+\+\.so.*|libgcc_s\.so.*"
     r"|libGL\.so.*|libEGL\.so.*|libGLX\.so.*|libGLdispatch\.so.*|libOpenGL\.so.*"
-    r"|libGLESv2\.so.*|libglapi\.so.*|libdrm\.so.*|libgbm\.so.*|libvulkan\.so.*)$"
+    r"|libGLESv2\.so.*|libglapi\.so.*|libdrm\.so.*|libgbm\.so.*|libvulkan\.so.*"
+    r"|libfontconfig\.so.*|libfreetype\.so.*)$"
 )
 
 
