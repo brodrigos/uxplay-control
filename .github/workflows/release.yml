@@ -1,0 +1,45 @@
+name: AppImage
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versao do AppImage (ex.: 1.0.0)"
+        required: true
+        default: "1.0.0"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar dependencias do build
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xdotool
+
+      - name: Gerar AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          case "$VERSION" in v*) VERSION="${VERSION#v}" ;; esac
+          bash scripts/build-appimage.sh "$VERSION"
+          (cd dist && md5sum *.AppImage && sha256sum *.AppImage > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Publicar na release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version || github.ref_name }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          case "$VERSION" in v*) VERSION="${VERSION#v}" ;; esac
+          TAG="v${VERSION}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "UxPlay Control $VERSION" --generate-notes
+          gh release upload "$TAG" dist/UxPlay-Control-"$VERSION"-x86_64.AppImage dist/SHA256SUMS.txt --clobber
