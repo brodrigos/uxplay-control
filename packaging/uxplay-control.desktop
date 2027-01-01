@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=UxPlay Control
-Comment=Controle do iPhone sobre o video do UxPlay (toque, deslizar e teclado via ZXTouch)
+Comment=Controle do iPhone ou iPad sobre o video do UxPlay (toque, deslizar e teclado)
 Exec=uxplay-control
 Icon=uxplay-control
 Categories=Utility;

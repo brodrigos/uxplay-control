@@ -1,7 +1,8 @@
 #!/bin/sh
 # AppRun do UxPlay Control (AppImage).
-# Uso normal:       UxPlay-Control-*.AppImage [--iphone IP] [--rect X,Y,L,A] ...
+# Uso normal:       UxPlay-Control-*.AppImage [--iphone IP|--ipad IP] [--backend zx|ssh] ...
 # Comandos avulsos: UxPlay-Control-*.AppImage zxctl info|tap x y|type "texto"|home|...
+#                   UxPlay-Control-*.AppImage sshctl --ipad IP ping|tap x y|swipe ...|home
 HERE="$(dirname "$(readlink -f "$0")")"
 [ -x "$HERE/usr/bin/python3" ] || HERE="${APPDIR:-$HERE}"
 
@@ -17,5 +18,9 @@ APP="$HERE/usr/share/uxplay-control"
 if [ "${1:-}" = "zxctl" ]; then
   shift
   exec "$HERE/usr/bin/python3" -s "$APP/zxctl.py" "$@"
+fi
+if [ "${1:-}" = "sshctl" ]; then
+  shift
+  exec "$HERE/usr/bin/python3" -s "$APP/sshctl.py" "$@"
 fi
 exec "$HERE/usr/bin/python3" -s "$APP/overlay.py" "$@"
