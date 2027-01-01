@@ -2,7 +2,7 @@
 # Gera o AppImage do UxPlay Control (Linux x86_64).
 #
 # Uso: bash scripts/build-appimage.sh [versao]
-#   versao   padrao 1.0.3
+#   versao   padrao 1.1.0
 # Saida: dist/UxPlay-Control-<versao>-x86_64.AppImage
 #
 # Variaveis opcionais:
@@ -14,7 +14,7 @@
 # tar, ldd e xdotool instalado (para empacotar o binario do xdotool).
 set -euo pipefail
 
-VERSION="${1:-${VERSION:-1.0.3}}"
+VERSION="${1:-${VERSION:-1.1.0}}"
 ARCH="x86_64"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="${BUILD_DIR:-/tmp/uxplay-control-build}"
@@ -95,7 +95,7 @@ find "$PLUGDIR" -type d -empty -delete
 XDOTOOL="$(command -v xdotool || true)"
 if [ -n "$XDOTOOL" ]; then
   install -m 0755 "$XDOTOOL" "$APPDIR/usr/bin/xdotool"
-  XDO="$(ldd "$XDOTOOL" | awk '/libxdo\.so/ {print $3; exit}')"
+  XDO="$(ldd "$XDOTOOL" | awk '/libxdo\\.so/ {print $3; exit}')"
   if [ -n "$XDO" ]; then
     cp -L "$XDO" "$APPDIR/usr/lib/$(basename "$XDO")"
   else
@@ -110,6 +110,7 @@ fi
 
 # 3e. aplicativo, AppRun, .desktop e icone
 install -m 0644 "$ROOT/control/overlay.py" "$ROOT/control/zx.py" "$ROOT/control/zxctl.py" \
+  "$ROOT/control/ssh_stouch.py" "$ROOT/control/sshctl.py" \
   "$APPDIR/usr/share/uxplay-control/"
 install -m 0755 "$ROOT/packaging/AppRun" "$APPDIR/AppRun"
 install -m 0644 "$ROOT/packaging/uxplay-control.desktop" "$APPDIR/uxplay-control.desktop"

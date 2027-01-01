@@ -1,0 +1,102 @@
+--- a/lib/raop_handlers.h	2027-01-01 16:45:49.722581646 -0500
++++ b/lib/raop_handlers.h	2027-01-01 17:27:05.090949770 -0500
+@@ -24,11 +24,49 @@
+ #include <stdlib.h>
+ #include <inttypes.h>
+ #include <plist/plist.h>
++#include <sys/socket.h>
++#include <netinet/in.h>
++#include <arpa/inet.h>
++#include <string.h>
++#include <unistd.h>
++#include <pthread.h>
++#include <errno.h>
++#include <stdint.h>
+ #define AUDIO_SAMPLE_RATE 44100   /* all supported AirPlay audio format use this sample rate */
+ #define SECOND_IN_USECS 1000000
+ #define SECOND_IN_NSECS 1000000000
+ #define MAX_PW_ATTEMPTS 3
+ 
++
++/* legacy iOS 8 clients open a TCP connection to the event port and keep it open
++ * for the whole mirroring session; accept and drain these connections so the
++ * listen backlog never fills up. */
++static void *uxc_event_drain_thread(void *arg) {
++    int fd = (int)(intptr_t)arg;
++    char buf[4096];
++    while (read(fd, buf, sizeof(buf)) > 0) { }
++    close(fd);
++    return NULL;
++}
++
++static void *uxc_event_accept_thread(void *arg) {
++    int lfd = (int)(intptr_t)arg;
++    for (;;) {
++        int c = accept(lfd, NULL, NULL);
++        if (c < 0) {
++            if (errno == EINTR) continue;
++            break;
++        }
++        pthread_t t;
++        if (pthread_create(&t, NULL, uxc_event_drain_thread, (void *)(intptr_t)c) == 0) {
++            pthread_detach(t);
++        } else {
++            close(c);
++        }
++    }
++    return NULL;
++}
++
+ typedef void (*raop_handler_t)(raop_conn_t *, http_request_t *,
+                                http_response_t *, char **, int *);
+ 
+@@ -1003,8 +1041,35 @@
+         conn->raop_rtp_mirror = raop_rtp_mirror_init(raop->logger, &raop->callbacks,
+                                                      conn->raop_ntp, remote, conn->remotelen, aeskey);
+ 
+-        /* the event port is not used in mirror mode or audio mode */
+-        unsigned short event_port = 0;
++        /* legacy iOS 8 clients require a real event port: listen on an ephemeral TCP port */
++        static int uxc_event_listen_fd = -1;
++        static unsigned short uxc_event_port = 0;
++        if (uxc_event_listen_fd < 0) {
++            int fd = socket(AF_INET, SOCK_STREAM, 0);
++            if (fd >= 0) {
++                int yes = 1;
++                setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
++                struct sockaddr_in sa;
++                memset(&sa, 0, sizeof(sa));
++                sa.sin_family = AF_INET;
++                sa.sin_addr.s_addr = htonl(INADDR_ANY);
++                sa.sin_port = htons(7001);
++                if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) == 0 && listen(fd, 64) == 0) {
++                    socklen_t sl = sizeof(sa);
++                    if (getsockname(fd, (struct sockaddr *)&sa, &sl) == 0) {
++                        uxc_event_port = ntohs(sa.sin_port);
++                        uxc_event_listen_fd = fd;
++                        pthread_t at;
++                        if (pthread_create(&at, NULL, uxc_event_accept_thread, (void *)(intptr_t)fd) == 0) {
++                            pthread_detach(at);
++                        }
++                        logger_log(raop->logger, LOGGER_DEBUG, "event listener on TCP port %d", uxc_event_port);
++                    }
++                }
++                if (uxc_event_listen_fd < 0) close(fd);
++            }
++        }
++        unsigned short event_port = uxc_event_port;
+         plist_t res_event_port_node = plist_new_uint(event_port);
+         plist_t res_timing_port_node = plist_new_uint(timing_lport);
+         plist_dict_set_item(res_root_node, "timingPort", res_timing_port_node);
+--- a/lib/raop_rtp_mirror.c	2027-01-01 16:45:49.723581665 -0500
++++ b/lib/raop_rtp_mirror.c	2027-01-01 17:02:14.147071661 -0500
+@@ -442,8 +442,7 @@
+                 if (sps_pps_len && (ntp_timestamp_raw != ntp_timestamp_nal)) {
+                         logger_log(raop_rtp_mirror->logger, LOGGER_DEBUG,
+                                    "raop_rtp_mirror: prepended sps_pps timestamp does not match timestamp of "
+-                                   "video payload\n%llu\n%llu , discarding", ntp_timestamp_raw, ntp_timestamp_nal);
+-                        sps_pps_len = 0;
++                                   "video payload\n%llu\n%llu , legacy client: keeping sps_pps", ntp_timestamp_raw, ntp_timestamp_nal);
+                 }
+                 payload_out = (unsigned char*) malloc(payload_size + sps_pps_len);
+                 if (!payload_out) {
