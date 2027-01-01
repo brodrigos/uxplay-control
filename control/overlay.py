@@ -15,7 +15,8 @@ O que faz:
   - Teclado (com a janela em foco) -> digita no campo ativo do iPhone.
     Backspace apaga; Esc solta o foco (para de capturar o teclado);
     Ctrl+Q fecha a janela. Enter/Return ainda não é enviado (o ZXTouch não aceita CR/LF).
-  - Faixa fina no topo mostra se o ZXTouch (porta 6000 do iPhone) está conectado.
+  - Uma borda colorida mostra o estado: verde = conectado, azul = janela em foco,
+    vermelho = sem conexão com o ZXTouch (porta 6000 do iPhone).
 
 Requisitos: PyQt6, xdotool (geometria da janela do UxPlay; XWayland),
 tweak ZXTouch ativo no iPhone (jailbreak) e o vídeo do UxPlay rodando.
@@ -41,14 +42,13 @@ import threading
 import time
 
 from PyQt6.QtCore import QRect, QTimer, Qt
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from zx import TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP, ZXTouch
 
 PHONE_W, PHONE_H = 750, 1334      # pixels da tela do iPhone 6
 UPLAY_TITLE = "UxPlay-PC"
-STRIP_H = 28                      # faixa de estado no topo da sobreposição
 MIN_TAP_MS = 35                   # duração mínima do toque (down..up)
 
 
@@ -337,37 +337,15 @@ class Overlay(QWidget):
         w, h = self.width(), self.height()
         online = bool(self.worker.online)
         focused = self.hasFocus()
-        if focused:
-            col = QColor(80, 170, 255, 235)
-        elif online:
-            col = QColor(70, 215, 120, 220)
-        else:
+        if not online:
             col = QColor(230, 80, 80, 230)
+        elif focused:
+            col = QColor(80, 170, 255, 235)
+        else:
+            col = QColor(70, 215, 120, 220)
         p.setPen(QPen(col, 3))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRect(1, 1, w - 3, h - 3)
-
-        p.fillRect(0, 0, w, STRIP_H, QColor(12, 12, 16, 215))
-        p.setPen(QColor(235, 235, 235))
-        f = QFont()
-        f.setPixelSize(13)
-        if focused and online:
-            msg = "digitando no iPhone — Backspace apaga · Esc solta o teclado · botão direito/meio = Home"
-        elif online:
-            msg = "clique no vídeo e digite · arraste = deslizar · botão direito/meio = Home"
-        else:
-            msg = "sem conexão com o iPhone (ZXTouch :6000) — tentando reconectar…"
-        # em janela estreita, reduz a fonte e, se ainda faltar espaço, corta com "…"
-        aux = QFont(f)
-        maxw = max(40, w - 20)
-        tw = QFontMetrics(aux).horizontalAdvance(msg)
-        if tw > maxw:
-            aux.setPixelSize(max(9, int(13 * maxw / float(tw))))
-            fm = QFontMetrics(aux)
-            if fm.horizontalAdvance(msg) > maxw:
-                msg = fm.elidedText(msg, Qt.TextElideMode.ElideRight, maxw)
-        p.setFont(aux)
-        p.drawText(10, 19, msg)
         p.end()
 
     # --- mouse -----------------------------------------------------------
@@ -436,7 +414,6 @@ class Overlay(QWidget):
             return
         if key == Qt.Key.Key_Backspace:
             self.worker.put("delete")
-            self._nudge_repaint()
             return
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Tab):
             # ZXTouch não aceita CR/LF no texto; Enter fica sem efeito por enquanto.
@@ -444,7 +421,6 @@ class Overlay(QWidget):
         text = event.text()
         if text and text.isprintable():
             self.worker.put("text", text)
-            self._nudge_repaint()
 
     def _nudge_repaint(self):
         self._last_paint_state = None
