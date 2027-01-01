@@ -9,7 +9,7 @@ Protocolo (texto, cada comando termina com CR LF):
   - Teclado: "24" + "<subtarefa>;;<conteúdo>"
              (1=inserir texto, 2=teclado virtual 1=esconde/2=mostra, 4=apagar N caracteres)
   - Processo: "11" + "<bundle id>"   (traz o app para frente; "com.apple.springboard" = Home)
-  - Info   : "25" + "<subtarefa>"    (1=tamanho da tela, 30=nome/versão/modelo/ID)
+  - Info   : "25" + "<subtarefa>"    (1=tamanho da tela, 2=orientação, 30=nome/versão/modelo/ID)
   - Resposta: "0;;..." = ok, "-1;;erro" = falha. Toque não gera resposta.
 """
 import socket
@@ -30,6 +30,7 @@ KB_VIRTUAL_KEYBOARD = "2"
 KB_DELETE = "4"
 
 INFO_SCREEN_SIZE = "1"
+INFO_SCREEN_ORIENTATION = "2"
 INFO_DEVICE = "30"
 
 
@@ -176,6 +177,12 @@ class ZXTouch:
     def screen_size(self):
         parts = self._ok(self._request(TASK_INFO + INFO_SCREEN_SIZE))
         return float(parts[0]), float(parts[1])
+
+    def screen_orientation(self):
+        """Orientação do app em primeiro plano: 1/2 = retrato, 3/4 = paisagem
+        (3 = botão Home à direita, 4 = botão Home à esquerda)."""
+        parts = self._ok(self._request(TASK_INFO + INFO_SCREEN_ORIENTATION))
+        return int(float(parts[0]))
 
     def device_info(self):
         parts = self._ok(self._request(TASK_INFO + INFO_DEVICE))
