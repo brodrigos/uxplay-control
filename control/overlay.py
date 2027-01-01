@@ -2,7 +2,10 @@
 """Janela de controle transparente por cima do vídeo do UxPlay.
 
 O que faz:
-  - Encontra a janela do UxPlay ("UxPlay-PC") e cobre exatamente a área de vídeo.
+  - Encontra a janela do UxPlay ("UxPlay-PC") e cobre exatamente a área de vídeo
+    (retrato 750x1334 ou paisagem 1334x750, com barras pretas se houver).
+    Em paisagem, a direção dos toques segue a orientação informada pelo ZXTouch
+    (botão Home à esquerda ou à direita).
   - É registrada como janela "filha" (WM_TRANSIENT_FOR) da janela do UxPlay:
     fica acima do vídeo, mas atrás de qualquer outra janela que cobrir o UxPlay
     (e sobe junto com o UxPlay quando ele é trazido para a frente).
@@ -57,6 +60,7 @@ class Worker(threading.Thread):
         super().__init__(daemon=True)
         self.host, self.port = host, port
         self.online = False
+        self.orientation = None   # orientação do app no iPhone: 1/2 retrato, 3/4 paisagem
         self._ops = collections.deque()
         self._cond = threading.Condition()
         self._stop = False
@@ -95,6 +99,7 @@ class Worker(threading.Thread):
                     zx.connect()
                     zx.screen_size()          # confirma que o tweak responde
                     self.online = True
+                    self._read_orientation(zx)
                     if self._pressed is not None:
                         # solta um dedo que ficou preso se a conexão caiu no meio de um toque
                         zx.touch(TOUCH_UP, self._pressed[0], self._pressed[1])
@@ -107,10 +112,13 @@ class Worker(threading.Thread):
             try:
                 if op is None:
                     zx.screen_size()          # ocioso: ping para detectar queda
+                    self._read_orientation(zx)
                 else:
                     self._run_op(zx, op)
             except Exception:
                 self.online = False
+                # mantém a última orientação conhecida: numa queda breve o
+                # toque seguinte ainda sai girado certo
                 try:
                     zx.close()
                 except Exception:
@@ -118,6 +126,12 @@ class Worker(threading.Thread):
                 zx = None
                 with self._cond:
                     self._ops.clear()      # descarta texto/movimento enfileirados durante a queda
+
+    def _read_orientation(self, zx):
+        try:
+            self.orientation = zx.screen_orientation()
+        except Exception:
+            pass                  # tweak sem essa consulta: mantém a última orientação
 
     def _run_op(self, zx, op):
         name = op[0]
@@ -148,8 +162,12 @@ def _xdo(*args):
     return out
 
 
-def find_uplay_video_rect(title, phone_w, phone_h):
-    """Retorna (id_da_janela, QRect da área de vídeo) da janela do UxPlay, ou None."""
+def find_uplay_video_rect(title, phone_w, phone_h, orientation=None):
+    """Retorna (id_da_janela, QRect da área de vídeo, paisagem) do UxPlay, ou None.
+
+    orientation é a orientação do app em primeiro plano no iPhone (1/2 = retrato,
+    3/4 = paisagem); sem ela, a orientação é deduzida da proporção da janela.
+    """
     try:
         ids = [t for t in _xdo("search", "--name", title).split() if t.isdigit()]
     except Exception:
@@ -171,13 +189,20 @@ def find_uplay_video_rect(title, phone_w, phone_h):
             continue
         if w <= 0 or h <= 0:
             continue
-        # xvimagesink mantém a proporção e põe barras pretas se sobrar espaço.
-        va = phone_w / float(phone_h)
+        if orientation in (1, 2):
+            landscape = False
+        elif orientation in (3, 4):
+            landscape = True
+        else:
+            landscape = w > h
+        log_w, log_h = (phone_h, phone_w) if landscape else (phone_w, phone_h)
+        # xvimagesink mantém a proporção do vídeo e põe barras pretas se sobrar espaço.
+        va = log_w / float(log_h)
         if w / float(h) > va:
             vw, vh = int(round(h * va)), h
-            return win, QRect(x + (w - vw) // 2, y, vw, vh)
+            return win, QRect(x + (w - vw) // 2, y, vw, vh), landscape
         vw, vh = w, int(round(w / va))
-        return win, QRect(x, y + (h - vh) // 2, vw, vh)
+        return win, QRect(x, y + (h - vh) // 2, vw, vh), landscape
     return None
 
 
@@ -218,6 +243,7 @@ class Overlay(QWidget):
         self.title = title
         self.forced_rect = forced_rect
         self.phone_w, self.phone_h = PHONE_W, PHONE_H
+        self.landscape = bool(forced_rect is not None and forced_rect.width() > forced_rect.height())
         self.worker = Worker(host, port)
         self.worker.start()
 
@@ -255,8 +281,14 @@ class Overlay(QWidget):
         if self.forced_rect is not None:
             geo, uplay_wid = self.forced_rect, None
         else:
-            found = find_uplay_video_rect(self.title, self.phone_w, self.phone_h)
-            uplay_wid, geo = found if found else (None, None)
+            # A janela do UxPlay pode estar em paisagem com um app retrato dentro
+            # (barras pretas), então a orientação do vídeo vem do iPhone.
+            orientation = self.worker.orientation if self.worker.online else None
+            found = find_uplay_video_rect(self.title, self.phone_w, self.phone_h, orientation)
+            if found:
+                uplay_wid, geo, self.landscape = found
+            else:
+                uplay_wid, geo = None, None
         if geo is None:
             if self._press is not None:
                 # o vídeo sumiu no meio de um clique: solta o dedo no iPhone
@@ -342,8 +374,18 @@ class Overlay(QWidget):
     def _to_phone(self, pos):
         w = max(1, self.width())
         h = max(1, self.height())
-        x = pos.x() / float(w) * self.phone_w
-        y = pos.y() / float(h) * self.phone_h
+        u = max(0.0, min(1.0, pos.x() / float(w)))
+        v = max(0.0, min(1.0, pos.y() / float(h)))
+        if not self.landscape:
+            x, y = u * self.phone_w, v * self.phone_h
+        elif self.worker.orientation == 4:
+            # paisagem com o botão Home à esquerda: a UI é girada 90° horário
+            # em relação ao painel (retrato) usado pelo ZXTouch
+            x, y = v * self.phone_w, (1.0 - u) * self.phone_h
+        else:
+            # paisagem com o botão Home à direita (orientação 3); sem orientação
+            # conhecida (nunca conectou) o worker está offline e nem envia toques
+            x, y = (1.0 - v) * self.phone_w, u * self.phone_h
         x = max(0.0, min(self.phone_w - 1.0, x))
         y = max(0.0, min(self.phone_h - 1.0, y))
         return x, y
