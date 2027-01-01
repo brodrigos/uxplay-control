@@ -2,7 +2,7 @@
 # Gera o AppImage do UxPlay Control (Linux x86_64).
 #
 # Uso: bash scripts/build-appimage.sh [versao]
-#   versao   padrao 1.0.2
+#   versao   padrao 1.0.3
 # Saida: dist/UxPlay-Control-<versao>-x86_64.AppImage
 #
 # Variaveis opcionais:
@@ -14,7 +14,7 @@
 # tar, ldd e xdotool instalado (para empacotar o binario do xdotool).
 set -euo pipefail
 
-VERSION="${1:-${VERSION:-1.0.2}}"
+VERSION="${1:-${VERSION:-1.0.3}}"
 ARCH="x86_64"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="${BUILD_DIR:-/tmp/uxplay-control-build}"
