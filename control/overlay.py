@@ -3,28 +3,40 @@
 
 O que faz:
   - Encontra a janela do UxPlay ("UxPlay-PC") e cobre exatamente a área de vídeo
-    (retrato 750x1334 ou paisagem 1334x750, com barras pretas se houver).
-    Em paisagem, a direção dos toques segue a orientação informada pelo ZXTouch
-    (botão Home à esquerda ou à direita).
+    (com barras pretas se houver), usando o tamanho real da tela do aparelho.
+    Em paisagem, a direção dos toques segue a orientação informada pelo
+    ZXTouch (iPhone) ou escolhida para o iPad (backend ssh).
   - É registrada como janela "filha" (WM_TRANSIENT_FOR) da janela do UxPlay:
     fica acima do vídeo, mas atrás de qualquer outra janela que cobrir o UxPlay
     (e sobe junto com o UxPlay quando ele é trazido para a frente).
-  - Clique do mouse  -> toque no iPhone.
+  - Clique do mouse  -> toque no aparelho.
   - Arrastar         -> deslizar (swipe).
-  - Botão direito ou botão do meio do mouse -> botão Home do iPhone.
-  - Teclado (com a janela em foco) -> digita no campo ativo do iPhone.
+  - Botão direito ou botão do meio do mouse -> botão Home.
+  - Teclado (com a janela em foco, backend zx) -> digita no campo ativo do iPhone.
     Backspace apaga; Esc solta o foco (para de capturar o teclado);
     Ctrl+Q fecha a janela. Enter/Return ainda não é enviado (o ZXTouch não aceita CR/LF).
+    No backend ssh (stouch) não há digitação.
   - Uma borda colorida mostra o estado: verde = conectado, azul = janela em foco,
-    vermelho = sem conexão com o ZXTouch (porta 6000 do iPhone).
+    vermelho = sem conexão com o aparelho.
 
-Requisitos: PyQt6, xdotool (geometria da janela do UxPlay; XWayland),
-tweak ZXTouch ativo no iPhone (jailbreak) e o vídeo do UxPlay rodando.
+Backends:
+  zx   ZXTouch no iPhone (porta TCP 6000). É o padrão; lê o tamanho da tela e
+       a orientação direto do aparelho.
+  ssh  stouch (SimulateTouch) no iPad 2 (iOS 8.4.1 ou 9.3.5/9.3.6) via SSH. Faz
+       toque, arrasto e Home (Activator); o tamanho da tela vem de --screen
+       (padrão 768x1024) e a orientação de --orientation (automática pela
+       janela do UxPlay por padrão).
+
+Requisitos: PyQt6, xdotool (geometria da janela do UxPlay; XWayland), o vídeo do
+UxPlay rodando e ZXTouch ativo no iPhone, ou SimulateTouch+OpenSSH+Activator no
+iPad com o cliente `ssh` no PATH.
 
 Uso:
-  python3 overlay.py                       # segue a janela UxPlay-PC
+  python3 overlay.py                                   # iPhone 6, ZXTouch
   python3 overlay.py --iphone 192.168.1.123
-  python3 overlay.py --rect 1700,100,750,1334   # área fixa (teste, sem UxPlay)
+  python3 overlay.py --backend ssh --ipad 192.168.1.50 --ssh-password alpine
+  python3 overlay.py --backend ssh --ipad 192.168.1.50 --ssh-password alpine --orientation 4
+  python3 overlay.py --rect 1700,100,750,1334          # área fixa (teste, sem UxPlay)
 """
 import os
 
@@ -45,26 +57,29 @@ from PyQt6.QtCore import QRect, QTimer, Qt
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QApplication, QWidget
 
+from ssh_stouch import SshStouch
 from zx import TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP, ZXTouch
 
-PHONE_W, PHONE_H = 750, 1334      # pixels da tela do iPhone 6
+PHONE_W, PHONE_H = 750, 1334      # tela do iPhone 6 (padrão inicial do backend zx)
+IPAD_W, IPAD_H = 768, 1024        # tela do iPad 2 (padrão do backend ssh)
 UPLAY_TITLE = "UxPlay-PC"
 MIN_TAP_MS = 35                   # duração mínima do toque (down..up)
 
 
 # --------------------------------------------------------------------------
-# Trabalhador: fala com o iPhone fora da thread da interface.
+# Trabalhadores: falam com o aparelho fora da thread da interface.
 # --------------------------------------------------------------------------
-class Worker(threading.Thread):
-    def __init__(self, host, port):
+class _WorkerBase(threading.Thread):
+    def __init__(self, host, screen):
         super().__init__(daemon=True)
-        self.host, self.port = host, port
+        self.host = host
         self.online = False
-        self.orientation = None   # orientação do app no iPhone: 1/2 retrato, 3/4 paisagem
+        self.orientation = None   # orientação do app: 1/2 retrato, 3/4 paisagem
+        self.screen = screen      # tamanho real em retrato: (largura, altura)
         self._ops = collections.deque()
         self._cond = threading.Condition()
         self._stop = False
-        self._pressed = None      # último ponto com dedo pressionado no iPhone
+        self._pressed = None
 
     def put(self, op, *args):
         """Enfileira uma operação; movimentos repetidos são colapsados."""
@@ -79,6 +94,14 @@ class Worker(threading.Thread):
         with self._cond:
             self._stop = True
             self._cond.notify()
+
+
+class ZXWorker(_WorkerBase):
+    """Backend ZXTouch (iPhone): toques ao vivo, teclado e orientação."""
+
+    def __init__(self, host, port, screen=None):
+        super().__init__(host, screen or (PHONE_W, PHONE_H))
+        self.port = port
 
     def run(self):
         zx = None
@@ -97,7 +120,7 @@ class Worker(threading.Thread):
                 try:
                     zx = ZXTouch(self.host, self.port, timeout=1.0)
                     zx.connect()
-                    zx.screen_size()          # confirma que o tweak responde
+                    self._update_screen(zx.screen_size())   # confirma que o tweak responde
                     self.online = True
                     self._read_orientation(zx)
                     if self._pressed is not None:
@@ -111,7 +134,8 @@ class Worker(threading.Thread):
                     continue
             try:
                 if op is None:
-                    zx.screen_size()          # ocioso: ping para detectar queda
+                    # ocioso: ping e atualização do tamanho real da tela/orientação
+                    self._update_screen(zx.screen_size())
                     self._read_orientation(zx)
                 else:
                     self._run_op(zx, op)
@@ -126,6 +150,17 @@ class Worker(threading.Thread):
                 zx = None
                 with self._cond:
                     self._ops.clear()      # descarta texto/movimento enfileirados durante a queda
+
+    def _update_screen(self, size):
+        try:
+            w, h = float(size[0]), float(size[1])
+        except Exception:
+            return
+        if w <= 0 or h <= 0:
+            return
+        if w > h:
+            w, h = h, w          # painel em retrato
+        self.screen = (int(round(w)), int(round(h)))
 
     def _read_orientation(self, zx):
         try:
@@ -154,6 +189,98 @@ class Worker(threading.Thread):
             zx.home()
 
 
+class SshWorker(_WorkerBase):
+    """Backend SSH + stouch (iPad 2): toque, arrasto e Home via Activator.
+
+    O stouch não tem down/move/up separados: o worker guarda o início e o fim
+    do arrasto e manda um comando de toque (clique) ou de arrasto ao soltar.
+    Não há digitação nem consulta de orientação; a orientação vem do overlay.
+    """
+
+    def __init__(self, host, port=22, user="root", password=None, screen=None):
+        super().__init__(host, screen or (IPAD_W, IPAD_H))
+        self.port = port
+        self.user = user
+        self.password = password
+
+    def run(self):
+        ssh = None
+        while True:
+            with self._cond:
+                if self._stop:
+                    break
+                op = self._ops.popleft() if self._ops else None
+                if op is None:
+                    self._cond.wait(timeout=0.8 if ssh is not None else 0.4)
+                if self._stop:
+                    break
+                if op is None and self._ops:
+                    op = self._ops.popleft()
+            if ssh is None:
+                try:
+                    ssh = SshStouch(self.host, port=self.port, user=self.user,
+                                    password=self.password)
+                    ssh.connect()
+                    ssh.ping()          # confirma que o stouch está instalado
+                    self.online = True
+                    self._pressed = None
+                    with self._cond:
+                        self._ops.clear()   # não repete cliques feitos durante a queda
+                    continue
+                except Exception:
+                    self.online = False
+                    if ssh is not None:
+                        try:
+                            ssh.close()
+                        except Exception:
+                            pass
+                    ssh = None
+                    self._pressed = None
+                    with self._cond:
+                        self._ops.clear()
+                    time.sleep(0.5)
+                    continue
+            try:
+                if op is None:
+                    ssh.ping()
+                else:
+                    self._run_op(ssh, op)
+            except Exception:
+                self.online = False
+                try:
+                    ssh.close()
+                except Exception:
+                    pass
+                ssh = None
+                self._pressed = None
+                with self._cond:
+                    self._ops.clear()
+
+    def _run_op(self, ssh, op):
+        name = op[0]
+        if name == "down":
+            self._pressed = (op[1], op[2], None, None)
+        elif name == "move":
+            if self._pressed is not None:
+                x0, y0, first, _last = self._pressed
+                now = time.monotonic()
+                self._pressed = (x0, y0, now if first is None else first, now)
+        elif name == "up":
+            pressed, self._pressed = self._pressed, None
+            if pressed is None:
+                return
+            x0, y0, first, last = pressed
+            x1, y1 = op[1], op[2]
+            if first is None:
+                ssh.tap(x0, y0)
+            else:
+                duration = max(0.08, min(1.5, last - first))
+                ssh.swipe(x0, y0, x1, y1, duration)
+        elif name == "home":
+            ssh.home()
+        # "text" e "delete": o stouch não digita; ignora.
+
+
 # --------------------------------------------------------------------------
 # Geometria da janela do UxPlay (via xdotool, XWayland).
 # --------------------------------------------------------------------------
@@ -165,8 +292,9 @@ def _xdo(*args):
 def find_uplay_video_rect(title, phone_w, phone_h, orientation=None):
     """Retorna (id_da_janela, QRect da área de vídeo, paisagem) do UxPlay, ou None.
 
-    orientation é a orientação do app em primeiro plano no iPhone (1/2 = retrato,
-    3/4 = paisagem); sem ela, a orientação é deduzida da proporção da janela.
+    orientation é a orientação do app em primeiro plano no aparelho (1/2 =
+    retrato, 3/4 = paisagem); sem ela, a orientação é deduzida da proporção da
+    janela.
     """
     try:
         ids = [t for t in _xdo("search", "--name", title).split() if t.isdigit()]
@@ -238,16 +366,19 @@ def set_transient_parent(child_wid, parent_wid):
 # Sobreposição transparente.
 # --------------------------------------------------------------------------
 class Overlay(QWidget):
-    def __init__(self, host, port, title=UPLAY_TITLE, forced_rect=None):
+    def __init__(self, host, port, title=UPLAY_TITLE, forced_rect=None, worker=None,
+                 orientation=None):
         super().__init__()
         self.title = title
         self.forced_rect = forced_rect
+        self.orientation_override = orientation
         self.phone_w, self.phone_h = PHONE_W, PHONE_H
         self.landscape = bool(forced_rect is not None and forced_rect.width() > forced_rect.height())
-        self.worker = Worker(host, port)
+        self.worker = worker if worker is not None else ZXWorker(host, port)
+        self._refresh_screen()
         self.worker.start()
 
-        self.setWindowTitle("Controle iPhone")
+        self.setWindowTitle("Controle iPhone/iPad")
         flags = Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
         if forced_rect is not None:
             # modo de teste (--rect): sem janela do UxPlay para ser "pai"
@@ -277,13 +408,37 @@ class Overlay(QWidget):
         self._sync()
 
     # --- posição/tamanho -------------------------------------------------
+    def _refresh_screen(self):
+        """Usa o tamanho real da tela informado pelo backend."""
+        scr = getattr(self.worker, "screen", None)
+        if not scr:
+            return
+        try:
+            w, h = int(scr[0]), int(scr[1])
+        except (TypeError, ValueError, IndexError):
+            return
+        if w <= 0 or h <= 0:
+            return
+        if w > h:
+            w, h = h, w          # o painel é tratado em retrato (origem no topo)
+        self.phone_w, self.phone_h = w, h
+
+    def _orientation(self):
+        if self.orientation_override is not None:
+            return self.orientation_override
+        return self.worker.orientation
+
     def _sync(self):
+        self._refresh_screen()
         if self.forced_rect is not None:
             geo, uplay_wid = self.forced_rect, None
         else:
             # A janela do UxPlay pode estar em paisagem com um app retrato dentro
-            # (barras pretas), então a orientação do vídeo vem do iPhone.
-            orientation = self.worker.orientation if self.worker.online else None
+            # (barras pretas), então a orientação do vídeo vem do aparelho.
+            if self.orientation_override is not None:
+                orientation = self.orientation_override
+            else:
+                orientation = self.worker.orientation if self.worker.online else None
             found = find_uplay_video_rect(self.title, self.phone_w, self.phone_h, orientation)
             if found:
                 uplay_wid, geo, self.landscape = found
@@ -354,11 +509,12 @@ class Overlay(QWidget):
         h = max(1, self.height())
         u = max(0.0, min(1.0, pos.x() / float(w)))
         v = max(0.0, min(1.0, pos.y() / float(h)))
+        orientation = self._orientation()
         if not self.landscape:
             x, y = u * self.phone_w, v * self.phone_h
-        elif self.worker.orientation == 4:
+        elif orientation == 4:
             # paisagem com o botão Home à esquerda: a UI é girada 90° horário
-            # em relação ao painel (retrato) usado pelo ZXTouch
+            # em relação ao painel (retrato) usado pelo aparelho
             x, y = v * self.phone_w, (1.0 - u) * self.phone_h
         else:
             # paisagem com o botão Home à direita (orientação 3); sem orientação
@@ -452,18 +608,56 @@ def parse_rect(text):
     return QRect(x, y, w, h)
 
 
+def parse_screen(text):
+    try:
+        w, h = (int(v) for v in text.lower().split("x"))
+    except ValueError:
+        raise argparse.ArgumentTypeError("use LARGURAxALTURA, ex.: 768x1024")
+    if w <= 0 or h <= 0:
+        raise argparse.ArgumentTypeError("largura e altura devem ser positivas")
+    return w, h
+
+
 def main():
     ap = argparse.ArgumentParser(description="Janela de controle sobre o vídeo do UxPlay")
-    ap.add_argument("--iphone", default=os.environ.get("IPHONE_IP", "192.168.1.123"))
-    ap.add_argument("--port", type=int, default=6000)
+    ap.add_argument("--iphone", "--ipad", dest="host", default=None,
+                    help="IP do aparelho: iPhone (backend zx) ou iPad (backend ssh); "
+                         "padrão: IPHONE_IP/IPAD_IP ou 192.168.1.123")
+    ap.add_argument("--port", type=int, default=6000, help="porta do ZXTouch (backend zx; padrão: 6000)")
+    ap.add_argument("--backend", choices=("zx", "ssh"), default="zx",
+                    help="zx = ZXTouch no iPhone (padrão); ssh = stouch no iPad via SSH")
+    ap.add_argument("--ssh-port", type=int, default=22, help="porta do SSH (backend ssh; padrão: 22)")
+    ap.add_argument("--ssh-user", default="root", help="usuário do SSH (padrão: root)")
+    ap.add_argument("--ssh-password", default=os.environ.get("IPAD_PASSWORD"),
+                    help="senha do SSH (padrão: variável IPAD_PASSWORD ou chave SSH)")
+    ap.add_argument("--screen", default=None, type=parse_screen,
+                    help="tamanho real da tela em retrato, LARGURAxALTURA (backend ssh; "
+                         "padrão 768x1024 do iPad 2; no zx vem do aparelho)")
+    ap.add_argument("--orientation", choices=("auto", "1", "3", "4"), default="auto",
+                    help="orientação no backend ssh: auto (padrão), 1 retrato, "
+                         "3 paisagem Home à direita, 4 paisagem Home à esquerda")
     ap.add_argument("--title", default=UPLAY_TITLE, help="título da janela do UxPlay")
     ap.add_argument("--rect", default=None, type=parse_rect,
                     help="área fixa X,Y,L,A (teste; não segue o UxPlay)")
     args = ap.parse_args()
+    if args.backend != "ssh" and args.orientation != "auto":
+        ap.error("--orientation só se aplica ao backend ssh")
+
+    host = args.host or os.environ.get(
+        "IPAD_IP" if args.backend == "ssh" else "IPHONE_IP", "192.168.1.123")
+    if args.backend == "ssh":
+        worker = SshWorker(host, port=args.ssh_port, user=args.ssh_user,
+                           password=args.ssh_password,
+                           screen=args.screen or (IPAD_W, IPAD_H))
+        orientation = None if args.orientation == "auto" else int(args.orientation)
+    else:
+        worker = ZXWorker(host, args.port, screen=args.screen)
+        orientation = None
 
     app = QApplication(sys.argv[:1])
     app.setApplicationName("UxPlay Control")
-    ov = Overlay(args.iphone, args.port, title=args.title, forced_rect=args.rect)
+    ov = Overlay(host, args.port, title=args.title, forced_rect=args.rect,
+                 worker=worker, orientation=orientation)
     ov.show()
     return app.exec()
 
