@@ -16,7 +16,7 @@ O controle usa o tweak **ZXTouch** (jailbreak, escuta na porta TCP 6000 do iPhon
 | Esc | Solta o foco do teclado |
 | Ctrl+Q | Fecha a janela |
 
-A janela acha sozinha a janela `UxPlay-PC` e cobre exatamente a área de vídeo (inclusive quando há barras pretas). Ela é registrada como janela "filha" da janela do UxPlay (`WM_TRANSIENT_FOR`): fica por cima do vídeo, mas **não cobre as outras janelas** — se outra janela cobrir o UxPlay, o controle fica atrás dela e volta a aparecer quando o UxPlay reaparece; e sobe junto com o UxPlay quando ele é trazido para a frente. Uma faixa fina no topo mostra o estado: verde = conectado, azul = digitando, vermelho = sem conexão com o iPhone.
+A janela acha sozinha a janela `UxPlay-PC` e cobre exatamente a área de vídeo (inclusive quando há barras pretas). Funciona com o iPhone em retrato (750x1334) ou na horizontal (1334x750): a orientação do app em primeiro plano vem do ZXTouch, então a área coberta e a direção dos toques seguem o vídeo — inclusive quando a janela do UxPlay está em paisagem mas o app aberto é só retrato (barras pretas). Na horizontal, os toques são girados conforme o lado do botão Home. Ela é registrada como janela "filha" da janela do UxPlay (`WM_TRANSIENT_FOR`): fica por cima do vídeo, mas **não cobre as outras janelas** — se outra janela cobrir o UxPlay, o controle fica atrás dela e volta a aparecer quando o UxPlay reaparece; e sobe junto com o UxPlay quando ele é trazido para a frente. Uma faixa fina no topo mostra o estado: verde = conectado, azul = digitando, vermelho = sem conexão com o iPhone.
 
 ## Requisitos
 
@@ -31,8 +31,8 @@ A janela acha sozinha a janela `UxPlay-PC` e cobre exatamente a área de vídeo 
 Baixe o arquivo da página de releases e rode:
 
 ```bash
-chmod +x UxPlay-Control-1.0.1-x86_64.AppImage
-./UxPlay-Control-1.0.1-x86_64.AppImage --iphone 192.168.1.123
+chmod +x UxPlay-Control-1.0.2-x86_64.AppImage
+./UxPlay-Control-1.0.2-x86_64.AppImage --iphone 192.168.1.123
 ```
 
 O AppImage já leva Python, PyQt6/Qt 6 e xdotool. Ele não precisa de instalação.
@@ -49,10 +49,10 @@ Opções:
 O AppImage também traz o `zxctl` para comandos avulsos:
 
 ```bash
-./UxPlay-Control-1.0.1-x86_64.AppImage zxctl info
-./UxPlay-Control-1.0.1-x86_64.AppImage zxctl tap 375 700
-./UxPlay-Control-1.0.1-x86_64.AppImage zxctl type "ola mundo"
-./UxPlay-Control-1.0.1-x86_64.AppImage zxctl home
+./UxPlay-Control-1.0.2-x86_64.AppImage zxctl info
+./UxPlay-Control-1.0.2-x86_64.AppImage zxctl tap 375 700
+./UxPlay-Control-1.0.2-x86_64.AppImage zxctl type "ola mundo"
+./UxPlay-Control-1.0.2-x86_64.AppImage zxctl home
 ```
 
 ## Rodando direto do código-fonte
@@ -73,10 +73,10 @@ zxctl.py info | tap X Y | swipe X0 Y0 X1 Y1 | type "texto" | backspace N | home 
 ## Gerar o AppImage
 
 ```bash
-bash scripts/build-appimage.sh 1.0.1
+bash scripts/build-appimage.sh 1.0.2
 ```
 
-O script baixa um CPython portátil (python-build-standalone) e o PyQt6 do PyPI, monta a AppDir e chama o `appimagetool`. O resultado fica em `dist/UxPlay-Control-1.0.1-x86_64.AppImage`. Precisa de `curl`, `tar`, `ldd` e `xdotool` no sistema. As bibliotecas do sistema (X11, xcb, glib, ...) são copiadas da máquina que roda o build, por isso a portabilidade do binário depende da glibc dela; fontconfig e freetype (fontes) vêm do sistema onde roda.
+O script baixa um CPython portátil (python-build-standalone) e o PyQt6 do PyPI, monta a AppDir e chama o `appimagetool`. O resultado fica em `dist/UxPlay-Control-1.0.2-x86_64.AppImage`. Precisa de `curl`, `tar`, `ldd` e `xdotool` no sistema. As bibliotecas do sistema (X11, xcb, glib, ...) são copiadas da máquina que roda o build, por isso a portabilidade do binário depende da glibc dela; fontconfig e freetype (fontes) vêm do sistema onde roda.
 
 No GitHub, o workflow `.github/workflows/release.yml` roda esse script no Ubuntu 24.04 quando uma tag `v*` é enviada (ou pelo botão "Run workflow") e anexa o AppImage e o `SHA256SUMS.txt` na release da tag.
 
@@ -97,7 +97,7 @@ scripts/build-appimage.sh, collect-libs.py
 - O ZXTouch não aceita CR/LF no texto: **Enter/Return e Tab ainda não são enviados**.
 - O gesto de borda do SpringBoard (Centro de Controle) não respondeu a toques sintéticos do ZXTouch. Se o espelhamento cair, reconecte pelo iPhone.
 - O controle depende do jailbreak/ZXTouch ativo, da tela acesa e do espelhamento conectado.
-- A tela do iPhone é considerada em retrato, 750x1334 (iPhone 6).
+- A tela é a do iPhone 6: 750x1334 em retrato e 1334x750 na horizontal. A orientação 4 do ZXTouch (paisagem com o botão Home à esquerda) foi testada com toques reais; a 3 (botão Home à direita) usa a fórmula espelhada, não testada.
 
 ## Licença
 
