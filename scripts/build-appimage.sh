@@ -95,7 +95,7 @@ find "$PLUGDIR" -type d -empty -delete
 XDOTOOL="$(command -v xdotool || true)"
 if [ -n "$XDOTOOL" ]; then
   install -m 0755 "$XDOTOOL" "$APPDIR/usr/bin/xdotool"
-  XDO="$(ldd "$XDOTOOL" | awk '/libxdo\\.so/ {print $3; exit}')"
+  XDO="$(ldd "$XDOTOOL" | awk '/libxdo\.so/ {print $3; exit}')"
   if [ -n "$XDO" ]; then
     cp -L "$XDO" "$APPDIR/usr/lib/$(basename "$XDO")"
   else
